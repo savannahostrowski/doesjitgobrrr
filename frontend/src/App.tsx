@@ -355,8 +355,7 @@ const Layout: Component<RouteSectionProps> = (props) => {
       <main id="main-content">
         <Show when={benchmarksRoute() || runRoute()}>
           <p class="archive-banner">
-            Nightly benchmark runs have ended.{' '}
-            <a href="/">About the archive</a>
+            Nightly benchmark runs have ended. <a href="/">About the archive</a>
           </p>
         </Show>
         {props.children}
