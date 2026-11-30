@@ -8,6 +8,10 @@ test.beforeEach(async ({ page }) => {
 test('detail view renders machine performance cards', async ({ page }) => {
   await page.goto('/run/2026-04-01');
 
+  await expect(
+    page.getByText('Nightly benchmark runs have ended.'),
+  ).toBeVisible();
+
   // One card per machine in the fixture (blueberry, ripley)
   await expect(page.getByText('blueberry').first()).toBeVisible();
   await expect(page.getByText('ripley').first()).toBeVisible();

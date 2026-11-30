@@ -161,6 +161,21 @@ main {
   flex-direction: column;
 }
 
+.archive-banner {
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--border-accent);
+  background: var(--accent-muted);
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  text-align: center;
+}
+
+.archive-banner a {
+  color: var(--accent-tertiary);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
 @keyframes fadeIn {
   from {
     opacity: 0;

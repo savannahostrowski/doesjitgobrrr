@@ -102,12 +102,11 @@ function serializeGoalLines(goalLines: GoalLines): string | null {
   return values.length > 0 ? values.join(',') : null;
 }
 
-const DEFAULT_DATE_RANGE: DateRange = 30;
+const DEFAULT_DATE_RANGE: DateRange = 'all';
 
 function getInitialDateRange(params: URLSearchParams): DateRange {
   const v = params.get('range');
   if (v === '7' || v === '30') return Number(v) as DateRange;
-  if (v === 'all') return 'all';
   return DEFAULT_DATE_RANGE;
 }
 
@@ -341,6 +340,8 @@ const HomeRoute: Component = () => {
 const Layout: Component<RouteSectionProps> = (props) => {
   const homeRoute = useMatch(() => '/');
   const previewRoute = useMatch(() => '/archive-preview');
+  const benchmarksRoute = useMatch(() => '/benchmarks');
+  const runRoute = useMatch(() => '/run/:date');
   const showSiteLayout = () => !homeRoute() && !previewRoute();
 
   return (
@@ -351,7 +352,15 @@ const Layout: Component<RouteSectionProps> = (props) => {
         </a>
         <Header />
       </Show>
-      <main id="main-content">{props.children}</main>
+      <main id="main-content">
+        <Show when={benchmarksRoute() || runRoute()}>
+          <p class="archive-banner">
+            Nightly benchmark runs have ended.{' '}
+            <a href="/">About the archive</a>
+          </p>
+        </Show>
+        {props.children}
+      </main>
       <Show when={showSiteLayout()}>
         <footer>
           <p>

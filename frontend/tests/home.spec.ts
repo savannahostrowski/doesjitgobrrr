@@ -18,7 +18,7 @@ test('homepage shows the archive and links to the full benchmark history', async
   await expect(page.getByRole('contentinfo')).toHaveCount(0);
 
   await page.getByRole('link', { name: 'Explore past benchmarks' }).click();
-  await expect(page).toHaveURL(/\/benchmarks\?range=all/);
+  await expect(page).toHaveURL(/\/benchmarks(?:\?|$)/);
   await expect(page.getByRole('button', { name: 'All time' })).toHaveClass(
     /active/,
   );
@@ -29,6 +29,9 @@ test('old homepage links open the chart with their filters', async ({ page }) =>
   await page.goto('/?range=7&goals=10&changes=1');
 
   await expect(page).toHaveURL('/benchmarks?range=7&goals=10&changes=1');
+  await expect(
+    page.getByText('Nightly benchmark runs have ended.'),
+  ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Last 7 days' })).toHaveClass(
     /active/,
   );
@@ -36,6 +39,11 @@ test('old homepage links open the chart with their filters', async ({ page }) =>
     'aria-pressed',
     'true',
   );
+
+  await page.getByRole('link', { name: 'About the archive' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'So long, nightly runs.' }),
+  ).toBeVisible();
 });
 
 test('benchmarks page loads with header and chart controls', async ({ page }) => {
@@ -54,14 +62,13 @@ test('date range filter updates active state', async ({ page }) => {
   await page.goto('/benchmarks');
 
   const sevenDays = page.getByRole('button', { name: 'Last 7 days' });
-  const thirtyDays = page.getByRole('button', { name: 'Last 30 days' });
+  const allTime = page.getByRole('button', { name: 'All time' });
 
-  // Default is 30 days
-  await expect(thirtyDays).toHaveClass(/active/);
+  await expect(allTime).toHaveClass(/active/);
 
   await sevenDays.click();
   await expect(sevenDays).toHaveClass(/active/);
-  await expect(thirtyDays).not.toHaveClass(/active/);
+  await expect(allTime).not.toHaveClass(/active/);
 });
 
 test('date range syncs to URL ?range= and stays out of URL on default', async ({
@@ -69,17 +76,16 @@ test('date range syncs to URL ?range= and stays out of URL on default', async ({
 }) => {
   await page.goto('/benchmarks');
 
-  // Default 30 days → no `range` param.
+  // All time is the default.
   await expect(page).not.toHaveURL(/[?&]range=/);
 
   await page.getByRole('button', { name: 'Last 7 days' }).click();
   await expect(page).toHaveURL(/[?&]range=7\b/);
 
-  await page.getByRole('button', { name: 'All time' }).click();
-  await expect(page).toHaveURL(/[?&]range=all\b/);
-
-  // Back to default — param drops out.
   await page.getByRole('button', { name: 'Last 30 days' }).click();
+  await expect(page).toHaveURL(/[?&]range=30\b/);
+
+  await page.getByRole('button', { name: 'All time' }).click();
   await expect(page).not.toHaveURL(/[?&]range=/);
 });
 
@@ -89,16 +95,21 @@ test('?range= in URL applies on initial load', async ({ page }) => {
     page.getByRole('button', { name: 'Last 7 days' }),
   ).toHaveClass(/active/);
 
+  await page.goto('/benchmarks?range=30');
+  await expect(
+    page.getByRole('button', { name: 'Last 30 days' }),
+  ).toHaveClass(/active/);
+
   await page.goto('/benchmarks?range=all');
   await expect(
     page.getByRole('button', { name: 'All time' }),
   ).toHaveClass(/active/);
 });
 
-test('invalid ?range= falls back to default 30 days', async ({ page }) => {
+test('invalid ?range= falls back to all time', async ({ page }) => {
   await page.goto('/benchmarks?range=garbage');
   await expect(
-    page.getByRole('button', { name: 'Last 30 days' }),
+    page.getByRole('button', { name: 'All time' }),
   ).toHaveClass(/active/);
 });
 

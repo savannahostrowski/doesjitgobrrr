@@ -13,7 +13,7 @@ const ArchiveHome: Component = () => (
       JIT went brrr.&nbsp;❤️
     </p>
     <div class="archive-actions">
-      <a class="archive-primary" href="/benchmarks?range=all">
+      <a class="archive-primary" href="/benchmarks">
         Explore past benchmarks <span aria-hidden="true">→</span>
       </a>
       <a href="https://github.com/savannahostrowski/pyperf_bench/tree/main/results">
