@@ -1,9 +1,10 @@
 # 🏎️ does JIT go brrr?
 
-An archive of CPython JIT vs. interpreter benchmarks.
+The nightly runs have wrapped up. You can still explore the CPython JIT
+benchmark charts and raw results through November 29, 2026.
 
-View live at [doesjitgobrrr.com](https://doesjitgobrrr.com) or [isthejitfasteryet.com](https://isthejitfasteryet.com).
-
+- [Explore the archived charts](https://www.doesjitgobrrr.com/benchmarks)
+- [Browse the raw results in pyperf_bench](https://github.com/savannahostrowski/pyperf_bench/tree/main/results)
 
 ## Architecture
 
@@ -14,8 +15,7 @@ The dashboard is served by FastAPI Cloud, but the app is operationally static:
 - The frontend reads `/data/*.json` static assets directly. There is no runtime
   database query path.
 
-The raw benchmark results live in [`pyperf_bench/results`](https://github.com/savannahostrowski/pyperf_bench/tree/main/results)
-and the other sources listed in `api/sources.yaml`.
+The full list of benchmark data sources is in [`api/sources.yaml`](api/sources.yaml).
 
 ## Development
 
@@ -62,11 +62,6 @@ The archive uses the latest benchmark date as the endpoint for the 7- and
 30-day summaries. Check the date in `data/manifest.json`, the machines in the
 final date's run file, and that each configured source has the intended
 coverage. Annotations come from `api/perf_events.yaml` at snapshot creation.
-
-For the cutover, stop `nightly.yml` in `pyperf_bench` after the selected run
-has committed its results. Let the dashboard's existing refresh and deploy
-runs finish before switching to the snapshot-backed deployment. Pause the
-`_pin_commit.yml` schedule once downstream users of `commit.txt` are ready.
 
 ## Deployment
 

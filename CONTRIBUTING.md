@@ -1,6 +1,7 @@
-# Contributing Benchmark Runners
+# Contributing Benchmark Runners (Historical)
 
-Want to contribute benchmark data from your own hardware? You can add your machines to the dashboard by opening a PR that updates `api/sources.yaml`.
+The nightly dashboard is now an archive. This guide describes how benchmark
+runners were added while nightly runs were active.
 
 ## Preamble
 
