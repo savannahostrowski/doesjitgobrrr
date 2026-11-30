@@ -3,6 +3,8 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, cast
 
+import pytest
+
 from generate_static_data import (
     StaticDataLoader,
     compute_benchmark_statistics,
@@ -63,6 +65,47 @@ async def test_fetch_pairs_keeps_multiple_commits_from_same_day(monkeypatch):
         (directories[0], directories[1]),
         (directories[2], directories[3]),
     ]
+
+
+async def test_local_source_ingests_raw_files_and_preserves_other_cached_sources(
+    tmp_path, monkeypatch
+):
+    sources = tmp_path / "sources.yaml"
+    sources.write_text("sources:\n  - repo: owner/local\n  - repo: owner/other\n")
+    results = tmp_path / "results"
+    interpreter_dir = "bm-20260710-3.16.0a0-1b41c7b"
+    jit_dir = f"{interpreter_dir}-JIT"
+    for directory in (interpreter_dir, jit_dir, f"{interpreter_dir}-PYTHON_UOPS"):
+        run_dir = results / directory
+        run_dir.mkdir(parents=True)
+        (
+            run_dir / "bm-20260710-blueberry-aarch64-python-1b41c7b-3.16.0a0.json"
+        ).write_text('{"benchmarks": []}')
+
+    cached_run = {
+        "_source": "owner/other",
+        "date": "2026-07-09T00:00:00",
+        "directory_name": "cached-directory",
+        "machine": "sulaco",
+    }
+    loader = StaticDataLoader(
+        sources, [cached_run], local_results={"owner/local": results}
+    )
+
+    async def compare(*_):
+        return {}
+
+    monkeypatch.setattr(loader, "_compute_geometric_mean_per_machine", compare)
+    monkeypatch.setattr(loader, "_compute_hpt_comparison", compare)
+    runs = await loader.run()
+
+    assert sorted(run["directory_name"] for run in runs) == [
+        interpreter_dir,
+        jit_dir,
+        "cached-directory",
+    ]
+    assert cached_run in runs
+    assert {run["machine"] for run in runs} == {"blueberry", "sulaco"}
 
 
 def test_refresh_since_invalidates_cached_directories(tmp_path):
@@ -135,7 +178,8 @@ events:
     assert events[0]["link"] is None
 
 
-def test_write_static_data_outputs_frontend_contract(tmp_path):
+@pytest.mark.parametrize("archive", [False, True])
+def test_write_static_data_outputs_frontend_contract(tmp_path, archive):
     sources_path = tmp_path / "sources.yaml"
     sources_path.write_text(
         """
@@ -154,11 +198,12 @@ sources:
     events_path = tmp_path / "perf_events.yaml"
     events_path.write_text("events: []\n")
     out_dir = tmp_path / "data"
+    run_date = datetime(2026, 1, 1) if archive else datetime.now()
 
     runs = [
         {
             "_source": "owner/repo",
-            "date": datetime.now().replace(microsecond=0).isoformat(),
+            "date": run_date.isoformat(),
             "commit": "abc123",
             "python_version": "3.15.0",
             "is_jit": False,
@@ -178,7 +223,7 @@ sources:
         },
         {
             "_source": "owner/repo",
-            "date": datetime.now().replace(microsecond=0).isoformat(),
+            "date": run_date.isoformat(),
             "commit": "abc123",
             "python_version": "3.15.0",
             "is_jit": True,
@@ -203,10 +248,12 @@ sources:
         events_path,
         out_dir,
         "2026-01-01T00:00:00Z",
+        archive=archive,
     )
 
     manifest = json.loads((out_dir / "manifest.json").read_text())
     machines = json.loads((out_dir / "machines.json").read_text())
+    short_summary = json.loads((out_dir / "summary-7.json").read_text())
     summary = json.loads((out_dir / "summary-30.json").read_text())
     all_summary = json.loads((out_dir / "summary-all.json").read_text())
     date_file = out_dir / "runs" / f"{runs[0]['date'].split('T')[0]}.json"
@@ -214,6 +261,7 @@ sources:
 
     assert manifest["dates"] == [runs[0]["date"].split("T")[0]]
     assert machines["machines"]["blueberry"]["repo"] == "owner/repo"
+    assert short_summary["machines"]["blueberry"][1]["speedup"] == 1.07
     assert summary["machines"]["blueberry"][1]["speedup"] == 1.07
     assert all_summary["days"] == "all"
     assert all_summary["machines"]["blueberry"][1]["speedup"] == 1.07

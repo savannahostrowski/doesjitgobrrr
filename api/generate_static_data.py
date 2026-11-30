@@ -182,12 +182,15 @@ class StaticDataLoader:
         cache_path: Path | None = None,
         max_pairs: int | None = None,
         refresh_since: date | None = None,
+        local_results: dict[str, Path] | None = None,
     ):
         self._sources_path = sources_path
         self._runs = cached_runs
         self._cache_path = cache_path
         self._max_pairs = max_pairs
         self._refresh_since = refresh_since
+        self._local_results = local_results or {}
+        self._results_dir: Path | None = None
         self._client: httpx.AsyncClient
         self._url = ""
         self._fork_filter = "python"
@@ -204,10 +207,22 @@ class StaticDataLoader:
             with self._sources_path.open() as f:
                 config = yaml.safe_load(f)
 
+            unknown_sources = self._local_results.keys() - {
+                source["repo"] for source in config["sources"]
+            }
+            if unknown_sources:
+                raise ValueError(
+                    f"Unknown sources: {', '.join(sorted(unknown_sources))}"
+                )
+
             for source in config["sources"]:
-                self._url = "https://api.github.com/repos/" + source["repo"]
+                repo = source["repo"]
+                if self._local_results and repo not in self._local_results:
+                    continue
+                self._url = "https://api.github.com/repos/" + repo
                 self._fork_filter = source.get("fork_filter", "python")
-                self._source_repo = source["repo"]
+                self._source_repo = repo
+                self._results_dir = self._local_results.get(repo)
                 self._dir_contents_cache.clear()
                 print(f"Processing source: {self._source_repo}")
                 await self._process_source()
@@ -259,21 +274,38 @@ class StaticDataLoader:
         if dir_name in self._dir_contents_cache:
             return self._dir_contents_cache[dir_name]
 
-        response = await self._client.get(
-            f"{self._url}/contents/results/{dir_name}",
-            headers=github_headers(),
-        )
-        response.raise_for_status()
-        contents = response.json()
+        if self._results_dir is not None:
+            contents = [
+                {"name": file.name, "type": "file"}
+                for file in sorted((self._results_dir / dir_name).iterdir())
+                if file.is_file()
+            ]
+        else:
+            response = await self._client.get(
+                f"{self._url}/contents/results/{dir_name}",
+                headers=github_headers(),
+            )
+            response.raise_for_status()
+            contents = response.json()
         self._dir_contents_cache[dir_name] = contents
         return contents
 
-    async def _fetch_all_benchmark_pairs(self) -> list[tuple[str, str]]:
-        existing_dirs = self._processed_dirs()
-        if existing_dirs:
-            print(
-                f"Found {len(existing_dirs)} cached directories for {self._source_repo}."
+    async def _read_result(self, dir_name: str, file: dict[str, Any]) -> str:
+        if self._results_dir is not None:
+            return (self._results_dir / dir_name / file["name"]).read_text(
+                encoding="utf-8"
             )
+        response = await self._client.get(file["download_url"])
+        response.raise_for_status()
+        return response.text
+
+    async def _list_result_dirs(self) -> list[str]:
+        if self._results_dir is not None:
+            return [
+                path.name
+                for path in sorted(self._results_dir.iterdir())
+                if path.is_dir()
+            ]
 
         root_response = await self._client.get(
             f"{self._url}/git/trees/main",
@@ -303,16 +335,23 @@ class StaticDataLoader:
                 "WARNING: results tree response was truncated; some entries may be missing."
             )
 
+        return [entry["path"] for entry in tree_data["tree"] if entry["type"] == "tree"]
+
+    async def _fetch_all_benchmark_pairs(self) -> list[tuple[str, str]]:
+        existing_dirs = self._processed_dirs()
+        if existing_dirs:
+            print(
+                f"Found {len(existing_dirs)} cached directories for {self._source_repo}."
+            )
+
         groups: dict[str, dict[str, Any]] = {}
-        for entry in tree_data["tree"]:
-            if entry["type"] != "tree":
-                continue
-            match = re.match(PATTERN, entry["path"])
+        for dir_name in await self._list_result_dirs():
+            match = re.fullmatch(PATTERN, dir_name)
             if not match:
                 continue
 
             date_str, version, commit_hash, _ = match.groups()
-            is_jit, has_tailcall = parse_run_flags(entry["path"])
+            is_jit, has_tailcall = parse_run_flags(dir_name)
             tailcall_key = "tailcall" if has_tailcall else "standard"
             key = f"{date_str}-{version}-{commit_hash}-{tailcall_key}"
 
@@ -325,7 +364,7 @@ class StaticDataLoader:
                     "has_tailcall": has_tailcall,
                 },
             )
-            groups[key]["jit" if is_jit else "interpreter"] = entry["path"]
+            groups[key]["jit" if is_jit else "interpreter"] = dir_name
 
         pairs_to_check: list[dict[str, Any]] = []
         for group in groups.values():
@@ -429,16 +468,12 @@ class StaticDataLoader:
             print(f"No JSON benchmark files found in {dir_name}.")
             return
 
-        async def download_json(
-            json_file: dict[str, Any],
-        ) -> tuple[dict[str, Any], dict[str, Any]]:
-            response = await self._client.get(json_file["download_url"])
-            response.raise_for_status()
-            return json_file, response.json()
-
-        downloaded = await asyncio.gather(*[download_json(file) for file in json_files])
+        result_texts = await asyncio.gather(
+            *(self._read_result(dir_name, file) for file in json_files)
+        )
         new_runs: list[dict[str, Any]] = []
-        for json_file, benchmark_data in downloaded:
+        for json_file, result_text in zip(json_files, result_texts, strict=True):
+            benchmark_data = json.loads(result_text)
             filename = json_file["name"]
             machine_match = re.search(r"-([^-]+)-[^-]+-python-", filename)
             machine = machine_match.group(1) if machine_match else "unknown"
@@ -535,33 +570,31 @@ class StaticDataLoader:
                 self._get_dir_contents(interpreter_dir),
                 self._get_dir_contents(jit_dir),
             )
-            interpreter_json_url = next(
+            interpreter_file = next(
                 (
-                    file["download_url"]
+                    file
                     for file in interpreter_files
                     if is_benchmark_json_file(file["name"])
                     and f"-{machine}-" in file["name"]
                 ),
                 None,
             )
-            jit_json_url = next(
+            jit_file = next(
                 (
-                    file["download_url"]
+                    file
                     for file in jit_files
                     if is_benchmark_json_file(file["name"])
                     and f"-{machine}-" in file["name"]
                 ),
                 None,
             )
-            if not interpreter_json_url or not jit_json_url:
+            if not interpreter_file or not jit_file:
                 return None
 
-            interpreter_response, jit_response = await asyncio.gather(
-                self._client.get(interpreter_json_url),
-                self._client.get(jit_json_url),
+            interpreter_text, jit_text = await asyncio.gather(
+                self._read_result(interpreter_dir, interpreter_file),
+                self._read_result(jit_dir, jit_file),
             )
-            interpreter_response.raise_for_status()
-            jit_response.raise_for_status()
 
             def filtered_json(raw: str) -> str:
                 data = json.loads(raw)
@@ -581,8 +614,8 @@ class StaticDataLoader:
                     mode="w", suffix=".json", delete=False
                 ) as head,
             ):
-                base.write(filtered_json(interpreter_response.text))
-                head.write(filtered_json(jit_response.text))
+                base.write(filtered_json(interpreter_text))
+                head.write(filtered_json(jit_text))
                 base_path = base.name
                 head_path = head.name
 
@@ -610,38 +643,32 @@ class StaticDataLoader:
                 self._get_dir_contents(interpreter_dir),
                 self._get_dir_contents(jit_dir),
             )
-            interpreter_json_url = next(
+            interpreter_file = next(
                 (
-                    file["download_url"]
+                    file
                     for file in interpreter_files
                     if is_benchmark_json_file(file["name"])
                 ),
                 None,
             )
-            jit_json_url = next(
-                (
-                    file["download_url"]
-                    for file in jit_files
-                    if is_benchmark_json_file(file["name"])
-                ),
+            jit_file = next(
+                (file for file in jit_files if is_benchmark_json_file(file["name"])),
                 None,
             )
-            if not interpreter_json_url or not jit_json_url:
+            if not interpreter_file or not jit_file:
                 return None
 
-            interpreter_response, jit_response = await asyncio.gather(
-                self._client.get(interpreter_json_url),
-                self._client.get(jit_json_url),
+            interpreter_text, jit_text = await asyncio.gather(
+                self._read_result(interpreter_dir, interpreter_file),
+                self._read_result(jit_dir, jit_file),
             )
-            interpreter_response.raise_for_status()
-            jit_response.raise_for_status()
 
             with tempfile.TemporaryDirectory() as tmpdir:
                 tmp_path = Path(tmpdir)
                 interpreter_path = tmp_path / "interpreter.json"
                 jit_path = tmp_path / "jit.json"
-                interpreter_path.write_text(interpreter_response.text)
-                jit_path.write_text(jit_response.text)
+                interpreter_path.write_text(interpreter_text)
+                jit_path.write_text(jit_text)
 
                 report = hpt.make_report(str(interpreter_path), str(jit_path))
                 hpt_data: dict[str, float] = {}
@@ -713,7 +740,13 @@ def write_static_data(
     events_path: Path,
     out_dir: Path,
     generated_at: str,
+    *,
+    archive: bool = False,
 ) -> None:
+    dates = sorted({run["date"].split("T")[0] for run in runs})
+    if archive and not dates:
+        raise ValueError("Cannot archive an empty benchmark dataset")
+
     out_dir.mkdir(parents=True, exist_ok=True)
     for existing in out_dir.glob("summary-*.json"):
         existing.unlink()
@@ -728,7 +761,6 @@ def write_static_data(
     write_json(out_dir / "machines.json", {"machines": machines})
     write_json(out_dir / "events.json", {"events": events})
 
-    dates = sorted({run["date"].split("T")[0] for run in runs})
     write_json(
         out_dir / "manifest.json",
         {
@@ -737,9 +769,9 @@ def write_static_data(
         },
     )
 
-    today = date.today()
+    summary_end = date.fromisoformat(dates[-1]) if archive else date.today()
     for days in (7, 30):
-        cutoff = today - timedelta(days=days)
+        cutoff = summary_end - timedelta(days=days)
         summary_runs = [
             summary_run(run)
             for run in runs
@@ -792,7 +824,31 @@ async def main() -> None:
         action="store_true",
         help="Only rewrite public static JSON from the existing cache blob.",
     )
+    parser.add_argument(
+        "--local-source",
+        action="append",
+        default=[],
+        metavar="OWNER/REPO=CHECKOUT",
+        help="Read from the specified local checkout(s) and retain cached runs from other sources.",
+    )
+    parser.add_argument(
+        "--archive",
+        action="store_true",
+        help="End both recent summary windows on the latest benchmark date.",
+    )
     args = parser.parse_args()
+
+    local_results = {}
+    for source in args.local_source:
+        repo, separator, checkout = source.partition("=")
+        if not separator or not repo or not checkout:
+            parser.error("--local-source expects OWNER/REPO=CHECKOUT")
+        results = Path(checkout) / "results"
+        if not results.is_dir():
+            parser.error(f"Results directory not found: {results}")
+        local_results[repo] = results
+    if args.skip_fetch and local_results:
+        parser.error("--skip-fetch and --local-source are mutually exclusive")
 
     generated_at = utc_timestamp()
     cached_runs = load_cache(args.cache)
@@ -805,10 +861,13 @@ async def main() -> None:
             cache_path=args.cache,
             max_pairs=args.max_pairs,
             refresh_since=args.refresh_since,
+            local_results=local_results,
         )
         runs = await loader.run()
 
-    write_static_data(runs, args.sources, args.events, args.out, generated_at)
+    write_static_data(
+        runs, args.sources, args.events, args.out, generated_at, archive=args.archive
+    )
     write_cache(args.cache, runs, generated_at)
     print(f"Wrote {len(runs)} runs to {args.out}")
 

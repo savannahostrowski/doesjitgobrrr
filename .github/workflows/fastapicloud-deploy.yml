@@ -27,22 +27,10 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
 
-      - name: Restore static data blob
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: api/.static-data-cache.json
-          key: static-data-${{ github.run_id }}
-          restore-keys: |
-            static-data-
-
-      - name: Generate static dashboard data
-        working-directory: api
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PYTHONUNBUFFERED: "1"
-        # Appends newly discovered benchmark runs to .static-data-cache.json,
-        # then rewrites the public /data JSON files for the static frontend.
-        run: uv run python generate_static_data.py --cache .static-data-cache.json --out ../frontend/public/data
+      - name: Restore the benchmark snapshot
+        run: |
+          tar -xzf snapshots/dashboard-data.tar.gz -C frontend/public
+          test -s frontend/public/data/manifest.json
 
       - name: Build frontend
         working-directory: frontend

@@ -1,7 +1,10 @@
 import {
+  Navigate,
   Route,
   Router,
   type RouteSectionProps,
+  useLocation,
+  useMatch,
   useNavigate,
   useParams,
 } from '@solidjs/router';
@@ -18,6 +21,7 @@ import {
   fetchHistoricalSummary,
 } from './api';
 import About from './components/About';
+import ArchiveHome from './components/ArchiveHome';
 import DetailView from './components/DetailView';
 import ErrorState from './components/ErrorState';
 import Header from './components/Header';
@@ -31,9 +35,8 @@ import './App.css';
 const GOAL_LINES_STORAGE_KEY = 'goalLines';
 const SHOW_EVENTS_STORAGE_KEY = 'showEvents';
 
-function getInitialShowEvents(): boolean {
+function getInitialShowEvents(params: URLSearchParams): boolean {
   // URL param wins over localStorage so shared links reflect the toggle.
-  const params = new globalThis.URLSearchParams(globalThis.location.search);
   if (params.has('changes')) return params.get('changes') === '1';
   try {
     return globalThis.localStorage.getItem(SHOW_EVENTS_STORAGE_KEY) === '1';
@@ -70,8 +73,7 @@ function parseGoalLinesFromString(goals: string): GoalLines {
 }
 
 /** Get initial goal lines from URL or localStorage */
-function getInitialGoalLines(): GoalLines {
-  const params = new globalThis.URLSearchParams(globalThis.location.search);
+function getInitialGoalLines(params: URLSearchParams): GoalLines {
   const goals = params.get('goals');
   if (goals) return parseGoalLinesFromString(goals);
 
@@ -102,8 +104,7 @@ function serializeGoalLines(goalLines: GoalLines): string | null {
 
 const DEFAULT_DATE_RANGE: DateRange = 30;
 
-function getInitialDateRange(): DateRange {
-  const params = new globalThis.URLSearchParams(globalThis.location.search);
+function getInitialDateRange(params: URLSearchParams): DateRange {
   const v = params.get('range');
   if (v === '7' || v === '30') return Number(v) as DateRange;
   if (v === 'all') return 'all';
@@ -112,8 +113,9 @@ function getInitialDateRange(): DateRange {
 
 const ChartView: Component = () => {
   const navigate = useNavigate();
+  const params = new URLSearchParams(useLocation().search);
   const [dateRange, setDateRange] = createSignal<DateRange>(
-    getInitialDateRange(),
+    getInitialDateRange(params),
   );
   const [historicalData, { refetch }] = createResource(dateRange, (days) =>
     fetchHistoricalSummary(days),
@@ -121,11 +123,11 @@ const ChartView: Component = () => {
 
   // Initialize goal lines from URL
   const [goalLines, setGoalLines] = createSignal<GoalLines>(
-    getInitialGoalLines(),
+    getInitialGoalLines(params),
   );
 
   const [showEvents, setShowEvents] = createSignal<boolean>(
-    getInitialShowEvents(),
+    getInitialShowEvents(params),
   );
 
   // Sync chart state (date range + goal lines + changes toggle) to URL
@@ -141,8 +143,10 @@ const ChartView: Component = () => {
     if (events) params.set('changes', '1');
 
     const qs = params.toString();
-    const cleanUrl = globalThis.location.pathname + (qs ? `?${qs}` : '');
-    globalThis.history.replaceState(null, '', cleanUrl);
+    navigate(qs ? `/benchmarks?${qs}` : '/benchmarks', {
+      replace: true,
+      scroll: false,
+    });
 
     try {
       globalThis.localStorage.setItem(GOAL_LINES_STORAGE_KEY, goals || 'none');
@@ -318,39 +322,63 @@ const DetailViewRoute: Component = () => {
   );
 };
 
+const HomeRoute: Component = () => {
+  const location = useLocation();
+  const chartSearch = () => {
+    const params = new URLSearchParams(location.search);
+    if (params.has('range') || params.has('goals') || params.has('changes')) {
+      return location.search;
+    }
+  };
+
+  return (
+    <Show when={chartSearch()} fallback={<ArchiveHome />} keyed>
+      {(search) => <Navigate href={`/benchmarks${search}`} />}
+    </Show>
+  );
+};
+
 const Layout: Component<RouteSectionProps> = (props) => {
+  const homeRoute = useMatch(() => '/');
+  const previewRoute = useMatch(() => '/archive-preview');
+  const showSiteLayout = () => !homeRoute() && !previewRoute();
+
   return (
     <>
-      <a href="#main-content" class="skip-link">
-        Skip to main content
-      </a>
-      <Header />
+      <Show when={showSiteLayout()}>
+        <a href="#main-content" class="skip-link">
+          Skip to main content
+        </a>
+        <Header />
+      </Show>
       <main id="main-content">{props.children}</main>
-      <footer>
-        <p>
-          <span class="footer-line">
-            Made with <span aria-hidden="true">🖤</span> by{' '}
-            <a
-              href="https://github.com/savannahostrowski"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Savannah Ostrowski
-            </a>
-          </span>
-          <span class="footer-separator">{' · '}</span>
-          <span class="footer-line">
-            Deployed on <span aria-hidden="true">⚡</span>{' '}
-            <a
-              href="https://fastapicloud.com"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              FastAPI Cloud
-            </a>
-          </span>
-        </p>
-      </footer>
+      <Show when={showSiteLayout()}>
+        <footer>
+          <p>
+            <span class="footer-line">
+              Made with <span aria-hidden="true">🖤</span> by{' '}
+              <a
+                href="https://github.com/savannahostrowski"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Savannah Ostrowski
+              </a>
+            </span>
+            <span class="footer-separator">{' · '}</span>
+            <span class="footer-line">
+              Deployed on <span aria-hidden="true">⚡</span>{' '}
+              <a
+                href="https://fastapicloud.com"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                FastAPI Cloud
+              </a>
+            </span>
+          </p>
+        </footer>
+      </Show>
     </>
   );
 };
@@ -360,7 +388,12 @@ const App: Component = () => {
     <ThemeProvider>
       <div class="app">
         <Router root={(props) => <Layout {...props} />}>
-          <Route path="/" component={ChartView} />
+          <Route path="/" component={HomeRoute} />
+          <Route
+            path="/archive-preview"
+            component={() => <Navigate href="/" />}
+          />
+          <Route path="/benchmarks" component={ChartView} />
           <Route path="/run/:date" component={DetailViewRoute} />
           <Route path="/about" component={About} />
         </Router>

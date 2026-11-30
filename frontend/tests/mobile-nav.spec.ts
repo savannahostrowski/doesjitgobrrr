@@ -8,7 +8,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('hamburger opens the mobile nav', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/benchmarks');
 
   const hamburger = page.getByRole('button', { name: 'Toggle menu' });
   const mobileNav = page.locator('.mobile-nav');
@@ -23,7 +23,7 @@ test('hamburger opens the mobile nav', async ({ page }) => {
 });
 
 test('close button inside mobile nav dismisses it', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/benchmarks');
   await page.getByRole('button', { name: 'Toggle menu' }).click();
 
   const mobileNav = page.locator('.mobile-nav');
@@ -35,7 +35,7 @@ test('close button inside mobile nav dismisses it', async ({ page }) => {
 });
 
 test('clicking the overlay dismisses mobile nav', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/benchmarks');
   await page.getByRole('button', { name: 'Toggle menu' }).click();
 
   const mobileNav = page.locator('.mobile-nav');
@@ -49,7 +49,7 @@ test('clicking the overlay dismisses mobile nav', async ({ page }) => {
 });
 
 test('clicking a mobile nav link closes the menu and navigates', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/benchmarks');
   await page.getByRole('button', { name: 'Toggle menu' }).click();
 
   const mobileNav = page.locator('.mobile-nav');

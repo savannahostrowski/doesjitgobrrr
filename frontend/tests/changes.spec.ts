@@ -9,7 +9,7 @@ test.beforeEach(async ({ page }) => {
 test('changes toggle is off by default and visible in chart controls', async ({
   page,
 }) => {
-  await page.goto('/');
+  await page.goto('/benchmarks');
   const toggle = page.getByRole('button', { name: /^Changes/ });
   await expect(toggle).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
@@ -18,7 +18,7 @@ test('changes toggle is off by default and visible in chart controls', async ({
 test('toggle on activates aria-pressed and syncs ?changes=1 to URL', async ({
   page,
 }) => {
-  await page.goto('/');
+  await page.goto('/benchmarks');
   const toggle = page.getByRole('button', { name: /^Changes/ });
 
   await toggle.click();
@@ -31,7 +31,7 @@ test('toggle on activates aria-pressed and syncs ?changes=1 to URL', async ({
 });
 
 test('?changes=1 in URL turns the toggle on at load time', async ({ page }) => {
-  await page.goto('/?changes=1');
+  await page.goto('/benchmarks?changes=1');
   const toggle = page.getByRole('button', { name: /^Changes/ });
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
 });
@@ -39,7 +39,7 @@ test('?changes=1 in URL turns the toggle on at load time', async ({ page }) => {
 test('info icon exposes the date-convention tooltip on hover', async ({
   page,
 }) => {
-  await page.goto('/');
+  await page.goto('/benchmarks');
   const infoIcon = page.getByRole('img', { name: 'About change dates' });
   await expect(infoIcon).toBeVisible();
 
@@ -55,7 +55,7 @@ test('info icon exposes the date-convention tooltip on hover', async ({
 test('SR-accessible changes list appears when toggle is on and lists every change', async ({
   page,
 }) => {
-  await page.goto('/?changes=1');
+  await page.goto('/benchmarks?changes=1');
 
   // The list is visually hidden (1×1px) until focused — that's intentional
   // (keyboard-only fallback). Focus + Enter expands it the same way a
@@ -80,7 +80,7 @@ test('SR-accessible changes list appears when toggle is on and lists every chang
 test('SR-accessible list is hidden when changes toggle is off', async ({
   page,
 }) => {
-  await page.goto('/');
+  await page.goto('/benchmarks');
   // The <details> exists in DOM only when showEvents is true; when off,
   // the wrapping <Show> means it's not rendered.
   await expect(page.locator('.changes-sr-list')).toHaveCount(0);

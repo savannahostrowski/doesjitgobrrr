@@ -1,6 +1,6 @@
 # 🏎️ does JIT go brrr?
 
-A performance dashboard tracking CPython's JIT vs. Interpreter benchmarks.
+An archive of CPython JIT vs. interpreter benchmarks.
 
 View live at [doesjitgobrrr.com](https://doesjitgobrrr.com) or [isthejitfasteryet.com](https://isthejitfasteryet.com).
 
@@ -10,18 +10,12 @@ View live at [doesjitgobrrr.com](https://doesjitgobrrr.com) or [isthejitfasterye
 The dashboard is served by FastAPI Cloud, but the app is operationally static:
 
 - FastAPI serves the built Solid/Vite frontend from `api/static`.
-- Benchmark data is generated into JSON files under `frontend/public/data`.
+- Benchmark data is unpacked into `frontend/public/data` at build time.
 - The frontend reads `/data/*.json` static assets directly. There is no runtime
   database query path.
 
-New benchmark data enters the app through the existing nightly benchmark flow:
-`pyperf_bench` finishes its nightly run, triggers this repository's
-`Update Dashboard Data` workflow with a `benchmark_completed`
-`repository_dispatch`, and this repo appends newly discovered benchmark runs to
-the cached static data blob. The workflow then rewrites the public `/data` JSON
-files, rebuilds the frontend, copies the build to `api/static`, and deploys the
-refreshed static bundle to FastAPI Cloud. After that deployment, a dashboard
-refresh revalidates the `/data` files.
+The raw benchmark results live in [`pyperf_bench/results`](https://github.com/savannahostrowski/pyperf_bench/tree/main/results)
+and the other sources listed in `api/sources.yaml`.
 
 ## Development
 
@@ -31,68 +25,57 @@ refresh revalidates the `/data` files.
 
 ### Local Frontend Development
 
-Generate static data, then run the frontend:
+From the repository root, unpack the snapshot and run the frontend:
 
 ```bash
-cd api
-uv run python generate_static_data.py --out ../frontend/public/data
-
-cd ../frontend
+tar -xzf snapshots/dashboard-data.tar.gz -C frontend/public
+cd frontend
 npm ci
 npm run dev
 ```
 
-For a faster local smoke run with real GitHub data, process only the newest
-missing benchmark pairs:
+The archive landing page is at `/` and can be previewed without generating
+data. The benchmark dashboard at `/benchmarks` uses the local `/data` files.
+
+## Build a snapshot
+
+Run this from `api/` with checkouts of the benchmark repositories at the
+GitHub revisions you want to archive. The example uses sibling checkouts.
+You can seed the build with an existing dashboard cache to reuse past
+calculations. Each `--local-source` reads one configured checkout. Other
+sources keep their cached runs. Running without `--local-source` reads all
+configured sources from GitHub.
 
 ```bash
-cd api
-uv run python generate_static_data.py --max-pairs 10 --out ../frontend/public/data
+snapshot_dir=$(mktemp -d)
+if [ -f .static-data-cache.json ]; then
+  cp .static-data-cache.json "$snapshot_dir/cache.json"
+fi
+uv run python generate_static_data.py \
+  --local-source savannahostrowski/pyperf_bench=../../pyperf_bench \
+  --local-source diegorusso/pyperf-bench=../../pyperf-bench \
+  --archive --cache "$snapshot_dir/cache.json" --out "$snapshot_dir/data"
+tar -czf "$snapshot_dir/dashboard-data.tar.gz" -C "$snapshot_dir" data
 ```
 
-If you already have `api/.static-data-cache.json` and only need to rewrite the
-public static assets from it:
+The archive uses the latest benchmark date as the endpoint for the 7- and
+30-day summaries. Check the date in `data/manifest.json`, the machines in the
+final date's run file, and that each configured source has the intended
+coverage. Annotations come from `api/perf_events.yaml` at snapshot creation.
 
-```bash
-cd api
-uv run python generate_static_data.py --skip-fetch --out ../frontend/public/data
-```
+For the cutover, stop `nightly.yml` in `pyperf_bench` after the selected run
+has committed its results. Let the dashboard's existing refresh and deploy
+runs finish before switching to the snapshot-backed deployment. Pause the
+`_pin_commit.yml` schedule once downstream users of `commit.txt` are ready.
 
 ## Deployment
 
 Deployment is handled by `.github/workflows/fastapicloud-deploy.yml`:
 
-1. Generate static dashboard data into `frontend/public/data`.
+1. Unpack the reviewed `snapshots/dashboard-data.tar.gz` into `frontend/public`.
 2. Build the Solid/Vite frontend.
 3. Copy `frontend/dist` to `api/static`.
 4. Deploy the FastAPI app to FastAPI Cloud.
-
-## Data Refresh
-
-Benchmark data is refreshed via GitHub Actions in `.github/workflows/update-data.yml`.
-The workflow keeps the existing external trigger: the nightly benchmark workflow
-in `pyperf_bench` sends a `benchmark_completed` repository dispatch here when
-new results are ready.
-
-The generator restores `api/.static-data-cache.json` from the GitHub Actions
-cache, treats it as the appendable source-of-truth blob, skips benchmark
-directories already present in that blob, appends newly discovered runs, and
-then writes public static JSON:
-
-- `manifest.json` for available dates and metadata
-- `machines.json` and `events.json`
-- `summary-7.json`, `summary-30.json`, and `summary-all.json` for chart data
-- `runs/YYYY-MM-DD.json` for detail pages
-
-Change annotations remain authored in `api/perf_events.yaml`. The static data
-generator validates and sorts that YAML on every data refresh or deploy, then
-writes it to `/data/events.json` for the chart's Changes toggle. Annotations are
-maintained manually; merging changes to `api/perf_events.yaml` into `main`
-triggers the normal FastAPI Cloud deploy, which rebuilds `events.json`.
-
-## Contributing
-
-Want to contribute benchmark data from your own hardware? See [CONTRIBUTING.md](CONTRIBUTING.md) for instructions on adding your machines to the dashboard.
 
 ## License
 

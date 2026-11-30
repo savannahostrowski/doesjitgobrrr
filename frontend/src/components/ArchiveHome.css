@@ -1,0 +1,58 @@
+.archive-home {
+  width: min(52rem, 100% - 3rem);
+  margin: auto;
+  padding-block: 3rem;
+}
+
+.archive-home h1 {
+  max-width: 16ch;
+  margin-bottom: 1.25rem;
+  font-size: clamp(2.375rem, 6vw, 4.75rem);
+  line-height: 1.06;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+
+.archive-intro {
+  max-width: 46ch;
+  color: var(--text-secondary);
+  font-size: clamp(0.9375rem, 2vw, 1.125rem);
+  line-height: 1.75;
+}
+
+.archive-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  margin-top: 1.75rem;
+}
+
+.archive-actions a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 2.75rem;
+  color: var(--accent-tertiary);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.archive-actions a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.archive-actions .archive-primary {
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--border-accent);
+  border-radius: 0.5rem;
+  background: var(--accent-muted);
+}
+
+.archive-note {
+  max-width: 60ch;
+  margin-top: 1rem;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
